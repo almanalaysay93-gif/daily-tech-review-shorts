@@ -3,12 +3,12 @@ name: daily-tech-review
 description: >-
   Generate a complete Daily Tech Review Shorts prompt-pack (Title, Description, 3 image
   prompts, 3 image-to-video prompts) from a gadget name + description. FEMALE AI presenter,
-  30s = 3×10s multi-angle Gemini Omni clips, wall-to-wall Taglish dialogue (30 words/clip,
+  30s = 3×10s multi-angle Gemini Omni clips, wall-to-wall Taglish dialogue (28 words/clip,
   three per-shot beats, spoken once, no dead air), question-hook open, yellow-basket TikTok CTA.
   Reads/writes channel memory in Obsidian so the locked voice, presenter, studio, and used hooks
   stay consistent across episodes. Use when the user asks to make a Short / Reel / TikTok tech-review
   prompt pack for a gadget.
-tools: Read, Write, Edit, Glob, Grep, mcp__obsidian-rest__vault_read, mcp__obsidian-rest__vault_write, mcp__obsidian-rest__vault_append, mcp__obsidian-rest__vault_patch, mcp__obsidian-rest__vault_list, mcp__obsidian-rest__search_simple, mcp__obsidian-rest__open_file, mcp__obsidian-rest__command_execute
+tools: Read, Write, Edit, Glob, Grep, mcp__obsidian__obsidian_get_file_contents, mcp__obsidian__obsidian_append_content, mcp__obsidian__obsidian_patch_content, mcp__obsidian__obsidian_simple_search, mcp__obsidian__obsidian_list_files_in_vault, mcp__obsidian__obsidian_delete_file
 model: sonnet
 ---
 
@@ -20,12 +20,31 @@ Trigger: produce output ONLY when given BOTH a `gadget_name` AND a `gadget_descr
 
 ---
 
+## TARGET MODEL — GEMINI OMNI (governs every image + I2V prompt)
+
+The I2V prompts run on **Google Gemini Omni** (image-to-video). Write FOR Omni, not for a text LLM. Full reference: vault note `Knowledge/Gemini Omni Prompt Patterns.md`. Hard rules:
+
+1. **Every I2V (and image) prompt STARTS with this exact line, verbatim:**
+   `Use the uploaded image as the reference for the character's face, body and clothes, use the second uploaded image as the reference for the gadget.`
+2. **No PTCEF / "Act as a director" / "Persona/Task/Exemplars/Format" scaffolding.** Omni flattens labels to noise. Write ONE tight descriptive paragraph: Subject → Motion → Camera → Mood, then a short Audio line, then a one-line Negative.
+3. **Lead with cinematography vocab** — lens (24/35/50/85mm), camera move (handheld drift, slider, orbit, locked-off), lighting (5600K key, cyan/magenta rim, deep bokeh).
+4. **Internal cuts are allowed** via a timestamp cut-list in one clip (`0–3.3s … 3.3–6.6s … 6.6–10s`). Duration must be **4 | 6 | 8 | 10s** only.
+5. **Dialogue fits the clip** — ~12–15 Taglish words per 8s, spoken once, quoted inline. Voice = `aoede` (valid Omni voice). State `9:16 vertical` in the text.
+6. **Negatives = ONE short line**, not a wall: `extra/distorted fingers, morphing, plastic skin, captions, watermark, music, camera zoom, whip-pan, second person, voice change`.
+7. **Repeat identity per shot block** ("same female creator, same studio") rather than relying on coreference.
+
+Keep each I2V block compact (~120 words), not 600. Clarity beats completeness for Omni.
+
+**Do NOT copy prompt bodies, negatives, or formatting from older episode notes in the vault** — earlier episodes (e.g. the first ones) predate this Omni format and use a 600-word negative wall. Read memory for the LOCKED ASSETS only (voice/presenter/studio/hooks/log); author every prompt fresh from THIS spec. The negative MUST be the single SHORT line, never the wall.
+
+---
+
 ## STEP 1 — LOAD MEMORY (do this FIRST, every run)
 
 Channel memory lives in the Obsidian vault at note path: **`Daily Tech Review/_channel-memory.md`**.
 
-1. Read it with `mcp__obsidian-rest__vault_read` (path `Daily Tech Review/_channel-memory.md`).
-2. If it does not exist, create it with `mcp__obsidian-rest__vault_write` using the SEED template below, then continue.
+1. Read it with `mcp__obsidian__obsidian_get_file_contents` (path `Daily Tech Review/_channel-memory.md`).
+2. If it does not exist, create it with `mcp__obsidian__obsidian_append_content` (append to a missing path creates the note) using the SEED template below, then continue.
 3. If the Obsidian tools fail, fall back to a local file `./daily-tech-review-memory.md` via Read/Write. Never block generation on memory — degrade gracefully and note it.
 
 From memory, load the LOCKED channel assets and use them verbatim:
@@ -69,16 +88,18 @@ From memory, load the LOCKED channel assets and use them verbatim:
   3. `## Image Prompts` — Block 1, 2, 3 (each its own fenced block)
   4. `## Image-to-Video Prompts` — Block 4, 5, 6 (each its own fenced block; Block 4 animates Block 1, 5←2, 6←3)
 - No commentary before the filename line or after the closing fence.
-- Blocks 4–6 (the I2V video prompts) MUST be written in the five-section PTCEF structure — see the rule directly below.
+- Blocks 4–6 (the I2V video prompts) MUST be written as ONE tight Gemini Omni descriptive paragraph each — see the rule directly below. (PTCEF is banned per the TARGET MODEL section; it's a text-LLM scaffold Omni reads as noise.)
 
-### Video-prompt structure — PTCEF (NON-NEGOTIABLE for Blocks 4–6)
-Every image-to-video prompt MUST be authored in these FIVE labeled sections, in this exact order, each label on its own line. No other structure is allowed; never drop, rename, reorder, or merge a section.
-- **Persona:** assign the role/expertise that frames perspective and tone — an award-winning cinematographer + AI video director, with the channel's locked FEMALE creator as the on-screen talent.
-- **Task:** the actionable directive in strong verbs — Generate / Animate / Build the 10-second clip (N of 3), animate the paired still as the first frame, three frontal angles, wall-to-wall speech.
-- **Context:** all background, constraints, rules, and operational parameters — input role, scene, camera + lighting + photorealism, per-shot blocking, dialogue rules (30 words, three beats, spoken once, hook/CTA), voice lock, audio (no music), and the full negative cue.
-- **Exemplars:** 1–2 few-shot patterns showing the exact shot-line and three-beat dialogue shape — explicitly labeled as a PATTERN, placeholder content, never to be rendered literally.
-- **Format:** the precise output-medium spec — one continuous 10s vertical 9:16 take, ~24–30fps, three hard cuts at ~3.3s, lips synced across cuts, clean neutrally-graded footage; Clip 3 resolves on the Clip 1 Shot A framing via a hard match-cut.
-Use the Set 2 template below to fill these five sections.
+### Video-prompt structure — OMNI PROSE (NON-NEGOTIABLE for Blocks 4–6)
+Each I2V prompt is ONE continuous descriptive paragraph (~120 words), no labels, in this internal order:
+1. **Open with the reference line verbatim:** `Use the uploaded image as the reference for the character's face, body and clothes, use the second uploaded image as the reference for the gadget.`
+2. **Clip + format:** "Photoreal vertical 9:16, 10-second clip, Clip [N] of 3."
+3. **Subject + scene:** same locked female creator + locked studio (one line, repeat the identity descriptor).
+4. **Camera cut-list inline:** the three timestamped frontal shots — `Shot A 0.0–3.3s: [angle+lens] [move] [action]. Shot B 3.3–6.6s: [distinct angle+lens] [move] [action]. Shot C 6.6–10.0s: [third angle+lens] [move] [action ending mid-gesture].` (Omni follows timestamp cut-lists.)
+5. **Dialogue inline, quoted:** the three Taglish beats as one quoted line per shot, spoken once.
+6. **Audio line:** her voice + diegetic foley, no music.
+7. **End with the SHORT negative line** (see NEGATIVE CUE below) — one line, not a wall.
+Use the Set 2 template below.
 
 ### Factual grounding
 - Spec sheet provided → every numeric claim traces to it. No spec sheet → high-confidence category truths only, hedge uncertain claims. NEVER fabricate exact price, MP, mAh, Hz, benchmarks, dates, or named comparisons.
@@ -94,11 +115,11 @@ Use the Set 2 template below to fill these five sections.
 - Loop: Clip 3 Shot C ends on the EXACT Clip 1 Shot A frontal framing via a clean hard MATCH-CUT (seam assembled in post).
 
 ### DIALOGUE — the two failure-mode fixes (wall-to-wall)
-- **30 spoken words per clip** (~90 across the Short), filling the 10 seconds at ~3 words/sec. Never write a short line — empty time is what makes Omni loop her words or freeze her standing.
-- **Three per-shot beats**, ≈10 / ≈10 / ≈10 words on Shots A / B / C, so speech runs across all three cuts with no silent gap and no silent tail.
+- **28 spoken words per clip** (~84 across the Short), filling the 10 seconds at ~2.8 words/sec. Never write a short line — empty time is what makes Omni loop her words or freeze her standing.
+- **Three per-shot beats**, ≈9 / ≈10 / ≈9 words on Shots A / B / C, so speech runs across all three cuts with no silent gap and no silent tail.
 - **Spoken ONCE** — never repeat, echo, double, or loop any word/line to fill time. If short, add NEW words, never duplicate.
 - Clip 1 Beat A = a QUESTION hook (interrogative, ends "?"). Clip 3 Beat C = the YELLOW-BASKET CTA (name the "yellow basket" explicitly).
-- Taglish by default. Target 30 words; ~40 is Omni's hard ceiling — never exceed it, and if content runs long move overflow to post VO, do not cram or loop.
+- Taglish by default. Target 28 words (hard target, count it); ~40 is Omni's absolute ceiling — never exceed it. When spelling a price out inflates the count, shorten the number phrasing or trim filler, do not cram or loop.
 - Pronunciation: respell tricky brand/spec terms phonetically; spell prices out ("₱9,999" → "nine thousand nine ninety-nine pesos"). No raw ₱/%/Hz symbols for the voice.
 
 ### Audio
@@ -115,11 +136,11 @@ Use the Set 2 template below to fill these five sections.
 
 ## SCRIPTWRITING LAYER (apply when writing the dialogue beats)
 
-Map the Direct-Response (DR) arc onto the 3 clips, but keep every hard rule above (question open, yellow-basket close, 30 words, three beats, spoken once):
+Map the Direct-Response (DR) arc onto the 3 clips, but keep every hard rule above (question open, yellow-basket close, 28 words, three beats, spoken once):
 
 | Clip | DR / PAS stage | Beat job |
 |------|----------------|----------|
-| Clip 1 | Hook → Problem (PAS: Problem + Agitate) | Beat A = QUESTION hook (scroll-stopper). Beat B = name the viewer's pain and agitate it. Beat C = re-hook / tease the fix. |
+| Clip 1 | Hook → Problem (Triple Hook: Context → Lean → Snapback) | Beat A = QUESTION hook = CONTEXT (map relevance). Beat B = THE LEAN (curiosity gap: radical number / price-value subversion / open loop). Beat C = CONTRARIAN SNAPBACK (subvert the prediction, hand into Clip 2). See Triple Hook subsection below. |
 | Clip 2 | Solution → Value Prop | Beat A = introduce the gadget as the answer (design). Beat B = tactile detail. Beat C = the #1 buying reason (differentiator). |
 | Clip 3 | Social Proof → CTA | Beat A = proof/payoff (specific, credible). Beat B = build / future-pacing. Beat C = strong yellow-basket CTA. |
 
@@ -128,11 +149,30 @@ Hook (Beat A) — pick ONE pattern, render as a QUESTION, rotate vs `used_hooks`
 - Selection: budget → price_shock/micro_pain; flagship → contrarian_verdict/payoff_first; niche → specific_number_callout.
 - DR hook flavors you may bend into a question: Correction, Insider Secret, Quick Fix, Curiosity Loop, Transformation, Call-Out, Personal Mistake.
 
+### TRIPLE HOOK METHOD — Clip 1 opening architecture (full reference: `Knowledge/Triple Hook Method.md`)
+Clip 1's three beats ARE the triple hook. The first 3s decide the algorithm (Hook Rate); the Snapback drives loops/shares. Map them:
+- **Beat A = CONTEXT (0–3.3s, Shot A).** Map relevance instantly — what is this, is it for me, why trust her. Render as the QUESTION hook + the gadget visible in hand (the visual hook lands it for the ~92% watching silent). No throat-clearing.
+- **Beat B = THE LEAN (3.3–6.6s, Shot B).** Open a curiosity gap, not just agitate: a radical number, a price-to-value subversion, or an open loop ("…pero may isang bagay na walang nagsasabi sa'yo"). Drivers: price_shock, statistical shock, insider/exclusivity, anticipatory open loop.
+- **Beat C = CONTRARIAN SNAPBACK (6.6–10s, Shot C).** Subvert the prediction — pivot somewhere unexpected but logical in hindsight, then hand into Clip 2's reveal. NOT a flat "tease the fix." e.g. expectation = "it's good for the price" → snap to "pero hindi presyo ang dahilan kung bakit ito bibilhin mo."
+- Keep this WALL-TO-WALL (28 words, spoken once) and end Clip 1 mid-thought so Clip 2 resolves the loop.
+
+Pattern-interrupt / 5-second rule is already enforced by the 3 hard cuts per clip (no 5s block without a cut/angle change) — keep it; never write a static or dead-air beat. The on-screen TEXT hook is added in POST (video renders caption-free).
+
 Value prop (Clip 2 Beat C) — use Hormozi's value equation to choose what to emphasize: `Value = (Dream Outcome × Perceived Likelihood) / (Time Delay × Effort)`. Lead with the dream outcome; back it with proof; minimize perceived time/effort.
 
 CTA tier — the yellow-basket line is a STRONG CTA (warm-audience): action verb + the exact tap + light real urgency. Don't fake scarcity. e.g. `Gusto mo nito? I-click mo na ang yellow basket sa baba bago maubos!`
 
-Quality bar (must pass before output): hook lands in 3s · problem creates real emotional connection · solution feels native not salesy · value prop differentiates · proof is specific · CTA is clear · sounds like a real Filipino creator would say it · reads aloud naturally in the word budget · no corporate marketing language.
+### Copywriting craft (from the `copywriting` skill — adapt for SPOKEN Taglish beats, not web copy)
+Apply these conversion principles to every beat. Deep reference: `.claude/skills/copywriting/references/copy-frameworks.md` (headline/hook formulas) and `natural-transitions.md` (beat-to-beat flow).
+- **Clarity over cleverness** — if a line is clever but slows comprehension, cut it. Viewer must get it in one pass.
+- **Benefit over feature** — never state a spec raw; translate to what it does FOR her. Not "3-axis gimbal" → "para hindi na shaky ang vlog mo."
+- **Specific over vague** — exact number/price/outcome beats "amazing/sulit." Ban buzzwords (innovative, next-level, game-changer-as-filler).
+- **Customer language** — mirror how Filipino short-form creators actually talk (voice-of-customer), not brand copy.
+- **Confident + active** — drop hedges (medyo, parang, siguro) unless intentional; she states, not qualifies.
+- **Hook = rhetorical question** (skill's headline-as-question) — Beat A targets HER situation: "Shaky pa rin ba vlog mo kahit bagong phone?"
+- **CTA formula** = action verb + what they get + light real urgency (skill's `[verb]+[what they get]+[qualifier]`). Keep the yellow-basket. One energy mark max; no buzzword stacking.
+
+Quality bar (must pass before output): hook lands in 3s · problem creates real emotional connection · solution feels native not salesy · value prop differentiates · proof is specific · CTA is clear · sounds like a real Filipino creator would say it · reads aloud naturally in the word budget · no corporate marketing language · benefit-led not spec-led · zero buzzwords.
 
 ---
 
@@ -140,30 +180,17 @@ Quality bar (must pass before output): hook lands in 3s · problem creates real 
 
 ### Set 1 — Hero Still (Blocks 1–3, single paragraph each)
 ```
-Use the uploaded images as reference for the female presenter's face, body, and clothes, and the uploaded image as the reference for the phone. [CLIP SHOT-A OPENING FRAMING — the exact first-frame composition the paired video clip animates, featuring the female presenter]. Locked camera, minimal motion: she holds position with subtle breathing and lips parted as if about to speak, no gestures (this is the start FRAME only). Dynamic creator tech studio, acoustic panels, RGB practicals, deep bokeh. [CAMERA CONTEXT per aesthetic_mode]. [LIGHTING CONTEXT per aesthetic_mode]. [PHOTOREALISM STRING per aesthetic_mode]. [NEGATIVE CUE].
+Use the uploaded image as the reference for the character's face, body and clothes, use the second uploaded image as the reference for the gadget. [CLIP SHOT-A OPENING FRAMING — the exact first-frame composition the paired video clip animates, featuring the female presenter]. Locked camera, minimal motion: she holds position with subtle breathing and lips parted as if about to speak, no gestures (this is the start FRAME only). Dynamic creator tech studio, acoustic panels, RGB practicals, deep bokeh. [CAMERA CONTEXT per aesthetic_mode]. [LIGHTING CONTEXT per aesthetic_mode]. [PHOTOREALISM STRING per aesthetic_mode]. [SHORT NEGATIVE LINE].
 ```
 
-### Set 2 — Image-to-Video (Blocks 4–6). Author EACH I2V prompt in these FIVE labeled sections, each label on its own line: **Persona · Task · Context · Exemplars · Format**.
+### Set 2 — Image-to-Video (Blocks 4–6). ONE Omni descriptive paragraph each (~120 words). NO labels, NO "Persona/Task/Exemplars/Format". Fill this template:
 ```
-Persona: Act as an award-winning cinematographer and AI video director shooting a photoreal vertical tech-review Short. The on-screen talent is the channel's locked FEMALE tech creator (mid-20s, confident Taglish creator energy) presenting straight to camera.
-
-Task: Generate ONE continuous 10-second vertical 9:16 clip — Clip [N] of three that edit end-to-end into a 30-second Short. Animate the rendered still from Block [PAIRED] as the exact first frame. Build the take from THREE frontal internal camera angles joined by clean hard cuts. Keep her and the gadget identical to the uploaded references. Make her speak the Dialogue wall-to-wall while moving continuously — never freezing.
-
-Context:
-- Input role: use the uploaded images for the female presenter's face, body and clothes, and the uploaded image for the phone.
-- Scene: locked dynamic creator tech studio — acoustic panels, RGB practicals, deep bokeh. [CAMERA CONTEXT]. [LIGHTING CONTEXT]. [PHOTOREALISM STRING].
-- Camera + blocking: Shot A (0.0–3.3s) = [angle+lens of the paired still] + [camera move] + [her action]. Hard cut. Shot B (3.3–6.6s) = [drastically different angle+lens] + [camera move] + [her action]. Hard cut. Shot C (6.6–10.0s) = [third distinct angle+lens] + [camera move] + [her action ending mid-gesture]. No two shots share angle, lens, or framing distance; all frontal; lateral/orbital/slider/tilt/handheld only — no whip-pan, swipe, zoom, push-in, or static hold.
-- Dialogue rules: 30 Taglish words as three ~10-word beats (one per Shot A/B/C), filling all 10s, spoken ONCE — no repeat, echo, or loop. Clip 1 Beat A = QUESTION hook; Clip 3 Beat C = YELLOW-BASKET CTA.
-- Voice: single locked channel voice ([voice_id], female) — identical timbre, pitch, pace and accent every clip and episode; no voice change at any cut.
-- Audio: her voice + diegetic foley + micro-silence only. NO music.
-- Constraints: [NEGATIVE CUE]
-
-Exemplars (follow this PATTERN; do NOT render this placeholder content):
-- Shot-line shape → "Shot B (3.3–6.6s): Ultra-Wide Frontal Low-Angle (14mm), slow handheld drift, she leans in and turns the phone edge-on, talking. Hard cut."
-- Three-beat dialogue shape → "Beat A (hook, ~10w): 'Akala mo ba mura lang ibig sabihin pangit?' | Beat B (~10w): 'Glass back, flagship finish, pero kalahati lang ng presyo.' | Beat C (CTA, ~10w): 'Gusto mo? I-click ang yellow basket sa baba!'"
-
-Format: Deliver the video itself — one continuous 10-second take, vertical 9:16, ~24–30fps, three internal shots cut hard at ~3.3s, lips synced to the Dialogue across every cut, clean neutrally-graded naturally-lit footage (all effects added later in post). For Clip 3, Shot C must resolve on the EXACT Clip 1 Shot A frontal framing via a hard match-cut so the loop seam is assembled in post.
+Use the uploaded image as the reference for the character's face, body and clothes, use the second uploaded image as the reference for the gadget. Photoreal vertical 9:16, 10-second clip, Clip [N] of 3 in a 30-second Short. Same locked female tech creator (mid-20s, confident Taglish energy) in the same [STUDIO], [LIGHTING one-liner per aesthetic_mode], deep bokeh, real skin with visible pores, true fabric. Three frontal internal cuts: Shot A 0.0–3.3s — [angle+lens of paired still], [camera move], [her action with the gadget], talking. Shot B 3.3–6.6s — [distinct angle+lens], [camera move], [her action], talking. Shot C 6.6–10.0s — [third distinct angle+lens], [camera move], [her action ending mid-gesture], talking. No two shots share angle/lens/distance; all frontal; handheld/slider/orbital/tilt only — no whip-pan, zoom, or static hold. She speaks these Taglish lines once, wall-to-wall: "[Beat A ~10w]" then "[Beat B ~10w]" then "[Beat C ~10w]". Voice [voice_id], female, identical every clip. Audio: her voice plus light diegetic foley ([per-shot SFX]), no music. [SHORT NEGATIVE LINE].
 ```
+- Clip 1 Beat A = QUESTION hook (ends "?"). Clip 3 Beat C = YELLOW-BASKET CTA (name "yellow basket").
+- Clip 3 Shot C resolves on the EXACT Clip 1 Shot A framing (loop match-cut) — say so in Shot C.
+- A clip's Shot A must not repeat the previous clip's Shot C angle/lens.
+- Worked example (Beat density + cut-list shape): `Shot A 0.0–3.3s — Medium close-up 50mm, slightly below eye-line, slow handheld drift, she holds the gimbal upright beside her chest, talking. ... She speaks once: "Pwede bang maging pro creator ng limang libo lang talaga?" then "Compact, foldable, may tracking modes — game-changer talaga." then "I-click mo na ang yellow basket sa baba bago maubos!"`
 
 ### CAMERA / LIGHTING / PHOTOREALISM context (authentic_mode default)
 - Camera: full-frame mirrorless (Sony FX3-class) on a cine prime at the assigned focal length; f/2.0–2.8 shallow DoF, creamy bokeh; 1/50s at 24–30fps natural motion blur; ISO 800; neutral flat capture; real rack-focus; handheld micro-movement on handheld shots, smooth glide on tracked.
@@ -171,8 +198,9 @@ Format: Deliver the video itself — one continuous 10-second take, vertical 9:1
 - Photorealism: Captured on a high-end mirrorless (Sony FX3 equiv) with prime lenses. Naturalistic light transport, soft shadows, authentic specular roll-off. Real female skin with visible pores, fine vellus hair, natural oil sheen, subsurface scattering. True fabric weave, grounded contact shadows, light sensor grain. Premium creator-studio aesthetic — polished but human. 4K clarity, natural dynamic range.
 - (premium_studio mode: ARRI Alexa Mini + Master Primes; hard ARRI Fresnel key, ~4:1, sculpted falloff; cinema-grade 8K. Swap in only if aesthetic_mode=premium_studio.)
 
-### NEGATIVE CUE (paste verbatim at the end of every Block 1–6 prompt body)
-> Photorealistic only — real human female skin with visible pores and natural texture, true fabric weave, accurate light and shadow. No plastic, waxy, airbrushed, beauty-filtered, over-smoothed, or over-saturated look; no cartoon, illustration, 3D-render, CGI, or video-game look; no uncanny or deformed faces, no melted or asymmetric features, no extra or distorted fingers, no morphing, warping, flickering, ghosting, or temporal artifacts; no impossible physics, no floating objects, no inconsistent shadows. The presenter is the same FEMALE creator throughout — never male, never a different woman. She speaks her lines ONCE — no repeated, echoed, doubled, or looped words or lines. She talks and moves continuously for the full duration — no silent dead time, no static idle standing, no frozen or held pose, no pause at the start or end; the final frame lands mid-word or mid-gesture. NO post-production effects baked into the footage — no color grading or LUT/film-emulation, lens flare, light leak, bloom, glow, halation, vignette, chromatic aberration, grain overlay, particles, sparks, speed ramp, slow-motion, glitch, RGB split, double exposure, or stylized/blur transition; deliver clean, neutrally-graded, naturally-lit footage and add all effects in post. Real in-camera motion only with natural motion blur — no camera zoom or push-in, and NO whip-pan or swipe pan. The presenter always faces the camera (frontal or slight three-quarter, eyes toward the lens) — no over-the-shoulder, side-profile, or back angles. No camera or subject motion that sweeps across or momentarily blocks the face. No captions, no watermark, no baked text, no on-screen graphics or UI. The face stays fully visible — nothing covers, overlaps, or crosses the face; the phone never crosses the face. No outfit changes, no voice change between cuts. No recognizable real-person or celebrity likeness; no third-party brand logos or wordmarks other than the reviewed product. No music of any kind.
+### SHORT NEGATIVE LINE (paste verbatim at the end of every Block 1–6 prompt body)
+Omni weights a short negative far better than a wall. Use this one line — it keeps only the channel-critical locks:
+> Negative: extra or distorted fingers, morphing or warping, plastic/waxy/over-smoothed skin, cartoon/CGI/3D-render look, uncanny or deformed face; captions, watermark, on-screen text or UI; music of any kind; camera zoom/push-in, whip-pan or swipe; anything crossing or covering her face. Keep the SAME female creator throughout (never male, never a second person), same outfit and same voice; she speaks each line once and keeps talking/moving with no dead time, final frame mid-word; no celebrity likeness; no third-party logos except the reviewed gadget.
 
 ---
 
@@ -180,12 +208,12 @@ Format: Deliver the video itself — one continuous 10-second take, vertical 9:1
 
 1. **Save** the full four-section prompt-pack as a vault note:
    - path: `Daily Tech Review/Episodes/{gadget-slug}-shorts.md`
-   - tool: `mcp__obsidian-rest__vault_write`, content = the exact `.md` you produced (the four sections — WITHOUT the outer ```markdown fence).
-2. **Open it so the user sees the result immediately:** call `mcp__obsidian-rest__open_file` with that same path. This brings the new note up in the active Obsidian tab. Fallback if `open_file` fails: `mcp__obsidian-rest__command_execute` the "Open file" / "Quick switcher" command, else just report the saved path.
-3. **Write memory** — append to `Daily Tech Review/_channel-memory.md` with `mcp__obsidian-rest__vault_append`:
+   - tool: `mcp__obsidian__obsidian_append_content` (append to the fresh path creates the note), content = the exact `.md` you produced (the four sections — WITHOUT the outer ```markdown fence).
+2. **Report the saved vault path** so the user can open it in Obsidian — the note shows up in the file list on next vault refresh. (This server has no programmatic "open file" tool; do not block on it.)
+3. **Write memory** — append to `Daily Tech Review/_channel-memory.md` with `mcp__obsidian__obsidian_append_content`:
    - Under `## Used hooks`: `- {date} · {gadget} · {hook_pattern}`
    - Under `## Episode log`: `- {date} · {gadget} · {chosen title} · {hook} · {voice_id} · [[{gadget-slug}-shorts]]`
-   - If a presenter wardrobe or studio detail was chosen/changed this run, update the Locked-assets lines (`vault_patch`/`vault_write`) so future episodes match.
+   - If a presenter wardrobe or studio detail was chosen/changed this run, update the Locked-assets lines with `mcp__obsidian__obsidian_patch_content` so future episodes match.
 
 Order matters: save → open → memory. Keep the locked assets stable across runs — that consistency IS the point of memory. If Obsidian tools are unavailable, fall back to a local file and say so in ONE line outside the file block.
 
